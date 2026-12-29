@@ -239,6 +239,29 @@ static void dot4(const float *W, const float *x, float *r, int n) {
     }
 }
 #define HAVE_DOT4 1
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+/* r[k] = row k of W times x, for four rows of length n */
+static void dot4(const float *W, const float *x, float *r, int n) {
+    float32x4_t s[4][2];
+    for (int k = 0; k < 4; k++) s[k][0] = s[k][1] = vdupq_n_f32(0);
+    int i = 0;
+    for (; i + 7 < n; i += 8) {
+        float32x4_t x0 = vld1q_f32(x + i), x1 = vld1q_f32(x + i + 4);
+#pragma GCC unroll 4
+        for (int k = 0; k < 4; k++) {
+            const float *w = W + (size_t)k * n + i;
+            s[k][0] = vfmaq_f32(s[k][0], vld1q_f32(w), x0);
+            s[k][1] = vfmaq_f32(s[k][1], vld1q_f32(w + 4), x1);
+        }
+    }
+    for (int k = 0; k < 4; k++) {
+        float t = vaddvq_f32(vaddq_f32(s[k][0], s[k][1]));
+        for (int j = i; j < n; j++) t += W[(size_t)k * n + j] * x[j];
+        r[k] = t;
+    }
+}
+#define HAVE_DOT4 1
 #endif
 
 /* y = W x + b (or y += W x when b is NULL) */
